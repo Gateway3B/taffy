@@ -2786,16 +2786,11 @@ fn determine_container_baseline(
         let (baselines, border_box_bottom) = item_baselines(tree, item_index, RequestedBaselines::FIRST);
         return Some(baselines.first().unwrap_or(border_box_bottom));
     }
-    // 2. The baseline of the first (or last) item in order-modified document order that has one
-    for step in 0..item_count {
-        let item_index = if is_last { item_count - 1 - step } else { step };
-        let (baselines, _) = item_baselines(tree, item_index, requested);
-        if let Some(baseline) = baselines.get(is_last) {
-            return Some(baseline);
-        }
-    }
-    // 3. A baseline synthesized from the startmost (or endmost) item
-    Some(item_baselines(tree, end_item_index, RequestedBaselines::NONE).1)
+    // 2. Otherwise the alignment baseline of the startmost (or endmost) item, synthesized from its
+    //    border edges if it has none. An item without a baseline is not skipped in favour of a later
+    //    one that has one: a row that starts with an icon takes its baseline from the icon's bottom edge.
+    let (baselines, border_box_bottom) = item_baselines(tree, end_item_index, requested);
+    Some(baselines.get(is_last).unwrap_or(border_box_bottom))
 }
 
 /// An item's baselines relative to the container's border box, and the position of its border-box
