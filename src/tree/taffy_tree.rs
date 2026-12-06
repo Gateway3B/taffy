@@ -22,7 +22,7 @@ use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_wi
 use crate::CacheTree;
 use crate::compute::{
     compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
-    round_layout,
+    round_layout_to_grid,
 };
 
 #[cfg(feature = "block_layout")]
@@ -82,11 +82,13 @@ impl std::error::Error for TaffyError {}
 pub(crate) struct TaffyConfig {
     /// Whether to round layout values
     pub(crate) use_rounding: bool,
+    /// The steps per unit that layout values are rounded to (see [`round_layout_to_grid`])
+    pub(crate) rounding_grid: f32,
 }
 
 impl Default for TaffyConfig {
     fn default() -> Self {
-        Self { use_rounding: true }
+        Self { use_rounding: true, rounding_grid: 1.0 }
     }
 }
 
@@ -625,6 +627,13 @@ impl<NodeContext> TaffyTree<NodeContext> {
         self.config.use_rounding = false;
     }
 
+    /// Round layout values to `grid` steps per unit instead of to whole units: the scale
+    /// factor of the display, for layout in CSS pixels that must land on device pixels (see
+    /// [`round_layout_to_grid`]). The default is 1.
+    pub fn set_rounding_grid(&mut self, grid: f32) {
+        self.config.rounding_grid = grid;
+    }
+
     /// Creates and adds a new unattached leaf node to the tree, and returns the node of the new node
     pub fn new_leaf(&mut self, layout: Style) -> TaffyResult<NodeId> {
         let id = self.nodes.insert(NodeData::new(layout));
@@ -983,10 +992,11 @@ impl<NodeContext> TaffyTree<NodeContext> {
         MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
     {
         let use_rounding = self.config.use_rounding;
+        let rounding_grid = self.config.rounding_grid;
         let mut taffy_view = TaffyView { taffy: self, measure_function };
         compute_root_layout(&mut taffy_view, node_id, available_space);
         if use_rounding {
-            round_layout(&mut taffy_view, node_id);
+            round_layout_to_grid(&mut taffy_view, node_id, rounding_grid);
         }
         Ok(())
     }

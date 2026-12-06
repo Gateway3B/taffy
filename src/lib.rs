@@ -107,7 +107,7 @@ pub use crate::compute::detailed_info::*;
 #[doc(inline)]
 pub use crate::compute::{
     OofLayoutResult, compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout,
-    compute_oof_layout_for_area, compute_root_layout, resolve_static_offset, round_layout,
+    compute_oof_layout_for_area, compute_root_layout, resolve_static_offset, round_layout, round_layout_to_grid,
 };
 #[cfg(feature = "block_layout")]
 #[doc(inline)]
