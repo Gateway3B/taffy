@@ -1318,7 +1318,9 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
     // The last baseline is that of the last in-flow child that has one. Only the last in-flow child
     // is asked for it; if it has none, earlier children are re-measured (in reverse) with the
     // request until one is found. These are their inputs and top edges.
-    let mut last_baseline_candidates: Vec<(NodeId, LayoutInput, f32)> = Vec::new();
+    let mut last_baseline_candidates: Vec<(NodeId, LayoutInput, f32, usize)> = Vec::new();
+    // The index of the child the last baseline was taken from: only later candidates may replace it.
+    let mut last_baseline_from: Option<usize> = None;
     // Whether the active margin set contains the margins of a self-collapsing element with
     // clearance. Such margins collapse with the margins of following siblings but the resulting
     // margin does not collapse with the bottom margin of the parent block.
@@ -1900,12 +1902,19 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                     child_first_baseline(item_layout.baselines.first(), item_layout.size.height, item.overflow.y);
                 first_baseline = child_baseline.map(|baseline| location.y - inset_offset.y + baseline);
             }
-            let child_last_baseline =
-                child_last_baseline(item_layout.baselines.last(), item_layout.size.height, item.overflow.y);
+            // A block container's last baseline does not come from inside a scroll container
+            // child: that child's block-end border edge stands in for it, as browsers place an
+            // inline-block whose last content is an `overflow: hidden` block (CSS 2 §10.8.1).
+            let child_last_baseline = if item.overflow.y.is_scroll_container() {
+                Some(item_layout.size.height)
+            } else {
+                child_last_baseline(item_layout.baselines.last(), item_layout.size.height, item.overflow.y)
+            };
             if let Some(baseline) = child_last_baseline {
                 last_baseline = Some(location.y - inset_offset.y + baseline);
+                last_baseline_from = Some(index);
             } else if requested_baselines.last() {
-                last_baseline_candidates.push((item.node_id, inputs, location.y - inset_offset.y));
+                last_baseline_candidates.push((item.node_id, inputs, location.y - inset_offset.y, index));
             }
 
             // Used auto margins include float-avoidance offsets, unlike the alignment margins above.
@@ -2029,8 +2038,14 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
     committed_y_offset += resolved_content_box_inset.bottom + bottom_y_margin_offset;
     let content_height = f32_max(0.0, committed_y_offset);
 
-    if last_baseline.is_none() {
-        for (node_id, inputs, top) in last_baseline_candidates.into_iter().rev() {
+    // Children after the one the last baseline came from were not asked for theirs (only the last
+    // in-flow child is): ask them, latest first.
+    {
+        let candidates = last_baseline_candidates
+            .into_iter()
+            .filter(|&(.., index)| last_baseline_from.is_none_or(|from| index > from))
+            .map(|(node_id, inputs, top, _)| (node_id, inputs, top));
+        for (node_id, inputs, top) in candidates.rev() {
             // A measurement suffices for the baseline and, unlike a second full layout, does not
             // evict the child's final layout cache entry
             let inputs =
